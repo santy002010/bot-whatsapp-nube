@@ -1,0 +1,163 @@
+const copy = require('../copy');
+const { askGemini } = require('../gemini');
+const { messageText, clip } = require('../text');
+const { searchLyrics, plainLyrics } = require('../services/lyrics');
+const { searchReddit, isImageUrl } = require('../services/reddit');
+const { searchImage } = require('../services/images');
+
+function wait(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function help(ctx) {
+    await ctx.reply(copy.helpText);
+}
+
+async function gemini(ctx, args, usePro = false) {
+    const quoted = messageText(ctx.msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage);
+    if (!args && !quoted) return ctx.reply(copy.geminiMissing(usePro));
+
+    await ctx.reply(copy.geminiThinking(usePro));
+    try {
+        const history = ctx.store.geminiMemory.get(ctx.from) || [];
+        const blocks = [];
+        if (quoted) blocks.push(`Mensaje al que responden:\n${quoted}`);
+        if (history.length) {
+            const lines = history.slice(-4).map((item) => (
+                `${item.role === 'user' ? 'Persona' : 'Vos'}: ${item.text}`
+            ));
+            blocks.push(`Conversacion reciente:\n${lines.join('\n')}`);
+        }
+        blocks.push(args || 'Responde el mensaje de arriba.');
+
+        const text = await askGemini(ctx.config, blocks.join('\n\n'), usePro);
+        if (!text) return ctx.reply(copy.geminiFailed(usePro));
+
+        const next = [
+            ...history,
+            { role: 'user', text: args || '(respondio un mensaje)' },
+            { role: 'model', text }
+        ].slice(-8);
+        ctx.store.geminiMemory.set(ctx.from, next);
+        setTimeout(() => {
+            const current = ctx.store.geminiMemory.get(ctx.from);
+            if (current?.length) ctx.store.geminiMemory.set(ctx.from, current.slice(-4));
+        }, 30 * 60 * 1000);
+
+        await ctx.reply(text);
+    } catch (err) {
+        await ctx.reply(copy.geminiFailed(usePro, clip(err.message)));
+    }
+}
+
+async function showLyrics(ctx, track) {
+    await ctx.reply(copy.lyricsBody(track, plainLyrics(track)));
+}
+
+async function lyrics(ctx, args) {
+    if (!args) return ctx.reply(copy.lyricsUsage);
+    try {
+        const found = await searchLyrics(args.trim());
+        if (!found.ranked?.length) return ctx.reply(copy.lyricsNone);
+        if (found.winner) return showLyrics(ctx, found.winner);
+
+        const lines = found.ranked
+            .map((track, index) => `${index + 1}. *${track.trackName}* — ${track.artistName}`)
+            .join('\n');
+        const sent = await ctx.reply(copy.lyricsList(lines));
+        ctx.store.lyricsPending.set(ctx.from, {
+            results: found.ranked,
+            msgId: sent?.key?.id
+        });
+        setTimeout(() => ctx.store.lyricsPending.delete(ctx.from), 5 * 60 * 1000);
+    } catch (_err) {
+        await ctx.reply(copy.lyricsError);
+    }
+}
+
+async function reddit(ctx, args) {
+    if (!args) return ctx.reply(copy.redditUsage);
+    try {
+        const post = await searchReddit(args);
+        if (!post) return ctx.reply(copy.redditNone);
+        const extra = `\n\nr/${post.subreddit || '?'}\nhttps://reddit.com${post.permalink || ''}`;
+        const title = post.title || args;
+        if (isImageUrl(post.url)) {
+            await ctx.replyImage(post.url, `*${title}*${extra}`);
+            return;
+        }
+        const body = post.selftext ? `\n\n${String(post.selftext).slice(0, 500)}` : '';
+        await ctx.reply(`*${title}*${body}${extra}`);
+    } catch (err) {
+        await ctx.reply(copy.redditFailed(clip(err.message)));
+    }
+}
+
+async function pin(ctx, args) {
+    if (!args) return ctx.reply(copy.pinUsage);
+    if (!ctx.config.googleSearchKey || !ctx.config.googleCx) {
+        return ctx.reply(copy.pinMissingKeys);
+    }
+    try {
+        const link = await searchImage(ctx.config, args);
+        if (!link) return ctx.reply(copy.pinNone);
+        await ctx.replyImage(link, `*${args}*`);
+    } catch (err) {
+        await ctx.reply(copy.pinFailed(clip(err.message)));
+    }
+}
+
+async function roulette(ctx, args) {
+    if (!args) return ctx.reply(copy.rouletteUsage);
+    let question = args;
+    let yes = 1;
+    let total = 2;
+    const match = args.match(/(\d+)\s*;\s*(\d+)\s*$/);
+    if (match) {
+        yes = parseInt(match[1], 10);
+        total = parseInt(match[2], 10);
+        question = args.replace(/(\d+)\s*;\s*(\d+)\s*$/, '').trim();
+    }
+    if (!question) return ctx.reply(copy.rouletteUsage);
+    if (!total) total = 2;
+    const roll = Math.floor(Math.random() * total) + 1;
+    await ctx.reply(copy.rouletteResult(question, yes, total, roll <= yes ? 'si' : 'no'));
+}
+
+async function test(ctx) {
+    await ctx.reply(copy.testStart);
+    const steps = [
+        { name: '/status', run: () => ctx.reply(copy.statusText(ctx.store.botEnabled, ctx.store.soloAdmins)) },
+        { name: '/admins', run: () => ctx.reply(copy.adminsModeStatus(ctx.store.soloAdmins)) },
+        { name: '/ruleta', run: () => roulette(ctx, 'el bot responde?') },
+        { name: '/letras', run: () => lyrics(ctx, 'Kali Uchis Luna') },
+        { name: '/gemini', run: () => gemini(ctx, 'Decime hola en una sola linea', false) },
+        { name: '/geminiP', run: () => gemini(ctx, 'Decime hola en una sola linea', true) }
+    ];
+    for (const step of steps) {
+        try {
+            await step.run();
+        } catch (err) {
+            await ctx.reply(copy.testFailed(step.name, clip(err.message)));
+        }
+        await wait(1500);
+    }
+}
+
+function publicCommands() {
+    return {
+        '/ayuda': (ctx) => help(ctx),
+        '/help': (ctx) => help(ctx),
+        '/gemini': (ctx, args) => gemini(ctx, args, false),
+        '/geminip': (ctx, args) => gemini(ctx, args, true),
+        '/gemini-p': (ctx, args) => gemini(ctx, args, true),
+        '/letras': (ctx, args) => lyrics(ctx, args),
+        '/letra': (ctx, args) => lyrics(ctx, args),
+        '/reddit': reddit,
+        '/pin': pin,
+        '/ruleta': roulette,
+        '/test': test
+    };
+}
+
+module.exports = { publicCommands, showLyrics };
