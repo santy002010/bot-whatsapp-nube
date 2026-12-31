@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: bot-whatsapp-nube
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: node index.js
+    healthCheckPath: /
+    envVars:
+      - key: MONGO_URI
+        sync: false
+      - key: HOST_NUMBER
+        sync: false
+      - key: GEMINI_KEY
+        sync: false
+      - key: GOOGLE_SEARCH_KEY
+        sync: false
+      - key: GOOGLE_CX
+        sync: false

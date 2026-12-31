@@ -92,8 +92,12 @@ async function startBot(config) {
         browser: Browsers.windows('Chrome'),
         markOnlineOnConnect: false,
         syncFullHistory: false,
+        shouldSyncHistoryMessage: () => false,
+        autoImportGroupHistory: false,
+        generateHighQualityLinkPreview: false,
+        maxMsgRetryCount: 2,
         connectTimeoutMs: 60000,
-        keepAliveIntervalMs: 20000
+        keepAliveIntervalMs: 25000
     }));
     sock.config = config;
     store.sock = sock;

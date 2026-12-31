@@ -11,9 +11,10 @@ function startHttp(config) {
 
     if (!config.selfUrl) return;
     const ping = () => {
-        fetch(config.selfUrl).catch(() => {});
+        fetch(config.selfUrl, { signal: AbortSignal.timeout(10000) }).catch(() => {});
     };
-    setInterval(ping, 8 * 60 * 1000);
+    setTimeout(ping, 20000);
+    setInterval(ping, 10 * 60 * 1000);
 }
 
 module.exports = { startHttp };

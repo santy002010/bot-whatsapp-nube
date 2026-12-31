@@ -1,6 +1,6 @@
 # Bot de WhatsApp
 
-Bot de WhatsApp (Baileys) que corre en Fly.io. La sesion queda en MongoDB.
+Bot de WhatsApp (Baileys). La sesion queda en MongoDB.
 
 ## Comandos
 
@@ -24,7 +24,13 @@ Opcionales:
 - `PUBLIC_URL` para el ping que mantiene el proceso despierto
 - `PORT` (por defecto 10000)
 
-## Arranque
+## Render
+
+El plan Free no pide tarjeta. No agregues una: si te pasás de datos, el servicio se pausa en vez de cobrarte.
+
+Un solo servicio, tipo Web, entorno Node, plan Free. Render pone `RENDER_EXTERNAL_URL` solo, y con eso el bot se despierta solo. No crees un segundo servicio: hay 750 horas gratis y un mes tiene 744.
+
+En el celular o en una computadora:
 
 ```bash
 npm install
