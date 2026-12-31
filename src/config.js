@@ -1,3 +1,23 @@
+const fs = require('fs');
+const path = require('path');
+
+function loadDotEnv() {
+    const file = path.join(__dirname, '..', '.env');
+    if (!fs.existsSync(file)) return;
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const eq = trimmed.indexOf('=');
+        if (eq === -1) continue;
+        const key = trimmed.slice(0, eq).trim();
+        let value = trimmed.slice(eq + 1).trim();
+        if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+            value = value.slice(1, -1);
+        }
+        if (key && process.env[key] === undefined) process.env[key] = value;
+    }
+}
+
 function readEnv(...names) {
     const wanted = new Set(names.map(fold));
     for (const [key, value] of Object.entries(process.env)) {
@@ -22,6 +42,7 @@ function requireEnv(label, value) {
 }
 
 function loadConfig() {
+    loadDotEnv();
     const port = Number(process.env.PORT) || 10000;
     const mongoUri = requireEnv('MONGO_URI', readEnv('MONGO_URI'));
     const hostNumber = requireEnv(
