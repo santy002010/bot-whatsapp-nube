@@ -4,6 +4,8 @@ const { isAdminNumber, isBanned } = require('./commands/admin');
 const { showLyrics } = require('./commands/public');
 const { commandTables } = require('./commands');
 
+const MAX_AGE_SECONDS = 180;
+
 function isGroupJid(jid) {
     const value = String(jid || '');
     return value.includes('@g.us') || value.includes('@broadcast');
@@ -11,7 +13,16 @@ function isGroupJid(jid) {
 
 function createReply(sock, store, msg) {
     const from = msg.key.remoteJid;
-    const send = (content) => sock.sendTracked(from, content, { quoted: msg });
+    const alt = msg.key.remoteJidAlt;
+    const send = async (content) => {
+        try {
+            return await sock.sendTracked(from, content, { quoted: msg });
+        } catch (err) {
+            if (!alt || alt === from) throw err;
+            console.log('[wa] Reintento el envio por el otro id del chat.');
+            return sock.sendTracked(alt, content, { quoted: msg });
+        }
+    };
     return {
         sock,
         store,
@@ -24,13 +35,24 @@ function createReply(sock, store, msg) {
 }
 
 async function onMessages(sock, store, payload) {
-    if (payload.type && payload.type !== 'notify') return;
-    const msg = payload.messages?.[0];
-    if (!msg?.message) return;
+    for (const msg of payload.messages || []) {
+        await handleMessage(sock, store, msg, payload.type);
+    }
+}
+
+async function handleMessage(sock, store, msg, type) {
+    if (!msg) return;
+    const timestamp = Number(msg.messageTimestamp || 0);
+    const age = timestamp ? (Date.now() / 1000) - timestamp : 0;
+    if (timestamp && age > MAX_AGE_SECONDS) return;
     if (rememberSeen(store.seen, msg.key?.id)) return;
 
-    const timestamp = Number(msg.messageTimestamp || 0);
-    if (timestamp && (Date.now() / 1000 - timestamp) > 45) return;
+    if (!msg.message) {
+        if (age >= 0 && age < 20) {
+            console.log('[wa] Llego un aviso sin texto. Si ningun comando responde, cerra la sesion y vincula de nuevo.');
+        }
+        return;
+    }
 
     const rawText = messageText(msg.message);
     if (isOwnReply(rawText)) return;
@@ -55,11 +77,14 @@ async function onMessages(sock, store, payload) {
     const isMe = Boolean(msg.key.fromMe);
     const isGroup = isGroupJid(from);
     const ownPrivateChat = !isGroup && (isMe || sameNumber(from, sock.config.hostNumber));
-    if (!ownPrivateChat && !isGroup) return;
+    if (!ownPrivateChat && !isGroup) {
+        console.log(`[wa] Ignoro ${text.split(/\s+/)[0]}: no es el chat del numero ni un grupo.`);
+        return;
+    }
 
     const sender = ownPrivateChat
         ? `${normalizeNumber(sock.config.hostNumber)}@s.whatsapp.net`
-        : (msg.key.participant || msg.key.remoteJid);
+        : (msg.key.participant || msg.key.participantAlt || msg.key.remoteJid);
     const host = isMe || ownPrivateChat || sameNumber(sender, sock.config.hostNumber);
     const admin = host || isAdminNumber(store, sock.config, sender);
 
@@ -70,8 +95,8 @@ async function onMessages(sock, store, payload) {
     const parts = text.split(/\s+/);
     const command = parts[0].toLowerCase();
     const args = parts.slice(1).join(' ');
+    console.log(`[wa] ${command} tipo=${type || '?'} propio=${isMe}`);
     const ctx = createReply(sock, store, msg);
-    ctx.config = sock.config;
     const tables = commandTables();
 
     if (admin && tables.admin[command]) {

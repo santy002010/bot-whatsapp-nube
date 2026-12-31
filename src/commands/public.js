@@ -17,20 +17,24 @@ async function gemini(ctx, args, usePro = false) {
     const quoted = messageText(ctx.msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage);
     if (!args && !quoted) return ctx.reply(copy.geminiMissing(usePro));
 
-    await ctx.reply(copy.geminiThinking(usePro));
-    try {
-        const history = ctx.store.geminiMemory.get(ctx.from) || [];
-        const blocks = [];
-        if (quoted) blocks.push(`Mensaje al que responden:\n${quoted}`);
-        if (history.length) {
-            const lines = history.slice(-4).map((item) => (
-                `${item.role === 'user' ? 'Persona' : 'Vos'}: ${item.text}`
-            ));
-            blocks.push(`Conversacion reciente:\n${lines.join('\n')}`);
-        }
-        blocks.push(args || 'Responde el mensaje de arriba.');
+    const history = ctx.store.geminiMemory.get(ctx.from) || [];
+    const blocks = [];
+    if (quoted) blocks.push(`Mensaje al que responden:\n${quoted}`);
+    if (history.length) {
+        const lines = history.slice(-4).map((item) => (
+            `${item.role === 'user' ? 'Persona' : 'Vos'}: ${item.text}`
+        ));
+        blocks.push(`Conversacion reciente:\n${lines.join('\n')}`);
+    }
+    blocks.push(args || 'Responde el mensaje de arriba.');
 
+    const timer = setTimeout(() => {
+        ctx.reply(copy.geminiThinking(usePro)).catch(() => {});
+    }, 2000);
+
+    try {
         const text = await askGemini(ctx.config, blocks.join('\n\n'), usePro);
+        clearTimeout(timer);
         if (!text) return ctx.reply(copy.geminiFailed(usePro));
 
         const next = [
@@ -46,6 +50,7 @@ async function gemini(ctx, args, usePro = false) {
 
         await ctx.reply(text);
     } catch (err) {
+        clearTimeout(timer);
         await ctx.reply(copy.geminiFailed(usePro, clip(err.message)));
     }
 }
@@ -58,13 +63,13 @@ async function lyrics(ctx, args) {
     if (!args) return ctx.reply(copy.lyricsUsage);
     try {
         const found = await searchLyrics(args.trim());
-        if (!found.ranked?.length) return ctx.reply(copy.lyricsNone);
+        if (!found.ranked?.length) return ctx.reply(copy.lyricsNone(args));
         if (found.winner) return showLyrics(ctx, found.winner);
 
         const lines = found.ranked
             .map((track, index) => `${index + 1}. *${track.trackName}* — ${track.artistName}`)
             .join('\n');
-        const sent = await ctx.reply(copy.lyricsList(lines));
+        const sent = await ctx.reply(copy.lyricsList(lines, args));
         ctx.store.lyricsPending.set(ctx.from, {
             results: found.ranked,
             msgId: sent?.key?.id
@@ -124,19 +129,28 @@ async function roulette(ctx, args) {
     await ctx.reply(copy.rouletteResult(question, yes, total, roll <= yes ? 'si' : 'no'));
 }
 
+function tagged(ctx, name) {
+    const head = `*${name}*`;
+    return {
+        ...ctx,
+        reply: (text) => ctx.reply(`${head}\n${text}`),
+        replyImage: (url, caption) => ctx.replyImage(url, caption ? `${head}\n${caption}` : head)
+    };
+}
+
 async function test(ctx) {
     await ctx.reply(copy.testStart);
     const steps = [
-        { name: '/status', run: () => ctx.reply(copy.statusText(ctx.store.botEnabled, ctx.store.soloAdmins)) },
-        { name: '/admins', run: () => ctx.reply(copy.adminsModeStatus(ctx.store.soloAdmins)) },
-        { name: '/ruleta', run: () => roulette(ctx, 'el bot responde?') },
-        { name: '/letras', run: () => lyrics(ctx, 'Kali Uchis Luna') },
-        { name: '/gemini', run: () => gemini(ctx, 'Decime hola en una sola linea', false) },
-        { name: '/geminiP', run: () => gemini(ctx, 'Decime hola en una sola linea', true) }
+        { name: '/status', run: (box) => box.reply(copy.statusText(ctx.store.botEnabled, ctx.store.soloAdmins)) },
+        { name: '/admins', run: (box) => box.reply(copy.adminsModeStatus(ctx.store.soloAdmins)) },
+        { name: '/ruleta', run: (box) => roulette(box, 'el bot responde?') },
+        { name: '/letras', run: (box) => lyrics(box, 'Kali Uchis Luna') },
+        { name: '/gemini', run: (box) => gemini(box, 'Decime hola en una sola linea', false) },
+        { name: '/geminiP', run: (box) => gemini(box, 'Decime hola en una sola linea', true) }
     ];
     for (const step of steps) {
         try {
-            await step.run();
+            await step.run(tagged(ctx, step.name));
         } catch (err) {
             await ctx.reply(copy.testFailed(step.name, clip(err.message)));
         }

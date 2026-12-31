@@ -71,16 +71,25 @@ function geminiFailed(usePro, detail) {
 }
 
 const lyricsUsage = 'Pasame el nombre de la canción.\nEjemplo: /letras Luna Kali Uchis';
-const lyricsNone = 'No encontré esa letra. Probá sumando el artista.';
 const lyricsError = 'No pude buscar la letra. Probá de nuevo en un ratito.';
 
-function lyricsList(lines) {
+function lyricsNone(query) {
+    const words = String(query || '').trim().split(/\s+/).filter(Boolean);
+    if (words.length >= 2) return 'No encontré esa letra. Probá con el nombre más completo.';
+    return 'No encontré esa letra. Probá sumando el artista.';
+}
+
+function lyricsList(lines, query) {
+    const words = String(query || '').trim().split(/\s+/).filter(Boolean);
+    const hint = words.length >= 2
+        ? 'Si ninguna es, escribí el número de otra o probá con el nombre más completo.'
+        : 'Si ninguna es, probá de nuevo incluyendo el artista.';
     return [
         'Encontré varias versiones. Respondé *este* mensaje con el número.',
         '',
         lines,
         '',
-        'Si ninguna es, probá de nuevo incluyendo el artista.'
+        hint
     ].join('\n');
 }
 

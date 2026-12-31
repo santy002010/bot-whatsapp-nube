@@ -2,7 +2,8 @@ const pino = require('pino');
 const {
     default: makeWASocket,
     DisconnectReason,
-    fetchLatestBaileysVersion
+    Browsers,
+    makeCacheableSignalKeyStore
 } = require('@whiskeysockets/baileys');
 const { connectMongo, loadNumbers } = require('./db');
 const { useMongoAuthState } = require('./auth-state');
@@ -11,6 +12,7 @@ const { markOutgoing, rememberSeen } = require('./text');
 const { onMessages } = require('./router');
 
 const store = createStore();
+let bootId = 0;
 
 function formatPairingCode(code) {
     return code?.match(/.{1,4}/g)?.join('-').toUpperCase() || code;
@@ -47,9 +49,17 @@ function attachSend(sock) {
 }
 
 async function startBot(config) {
+    const boot = ++bootId;
+    const alive = () => boot === bootId;
+
+    if (store.pairingTimer) {
+        clearTimeout(store.pairingTimer);
+        store.pairingTimer = null;
+    }
     if (store.sock) {
-        try { store.sock.end(undefined); } catch (_err) {}
+        const old = store.sock;
         store.sock = null;
+        try { old.end(undefined); } catch (_err) {}
     }
 
     console.log('[db] Conectando a MongoDB...');
@@ -59,8 +69,10 @@ async function startBot(config) {
         console.log('[db] MongoDB conectado.');
     } catch (err) {
         console.error('[db] No se pudo conectar a MongoDB.', err);
+        if (alive()) setTimeout(() => startBot(config), 15000);
         return;
     }
+    if (!alive()) return;
 
     const db = mongo.db(config.dbName);
     const authCollection = db.collection('auth_session');
@@ -70,46 +82,50 @@ async function startBot(config) {
     try { store.admins = await loadNumbers(store.adminCol); } catch (_err) { store.admins = []; }
 
     const { state, saveCreds } = await useMongoAuthState(authCollection);
-    let version = [2, 3000, 1017551063];
-    try {
-        version = (await fetchLatestBaileysVersion()).version;
-    } catch (_err) {
-        console.log('[wa] No pude leer la version de Baileys. Uso la fija.');
-    }
-
+    const logger = pino({ level: 'silent' });
     const sock = attachSend(makeWASocket({
-        version,
-        logger: pino({ level: 'silent' }),
-        auth: state,
-        printQRInTerminal: false,
-        browser: ['Windows', 'Chrome', 'Chrome 114.0.5735.198'],
+        logger,
+        auth: {
+            creds: state.creds,
+            keys: makeCacheableSignalKeyStore(state.keys, logger)
+        },
+        browser: Browsers.windows('Chrome'),
         markOnlineOnConnect: false,
         syncFullHistory: false,
-        connectTimeoutMs: 120000,
-        keepAliveIntervalMs: 15000,
-        defaultQueryTimeoutMs: 60000
+        connectTimeoutMs: 60000,
+        keepAliveIntervalMs: 20000
     }));
     sock.config = config;
     store.sock = sock;
 
     sock.ev.on('creds.update', saveCreds);
     sock.ev.on('connection.update', async (update) => {
-        const { connection, lastDisconnect } = update;
+        if (!alive()) return;
+        const { connection, lastDisconnect, receivedPendingNotifications } = update;
+        if (receivedPendingNotifications) {
+            console.log('[wa] Listo. Ya puede recibir mensajes.');
+        }
         if (connection === 'close') {
             if (store.pairingTimer) {
                 clearTimeout(store.pairingTimer);
                 store.pairingTimer = null;
             }
             const status = lastDisconnect?.error?.output?.statusCode;
-            console.log('[wa] Conexion cerrada. codigo=', status);
-            if (status === DisconnectReason.loggedOut || status === 401) {
+            const reason = lastDisconnect?.error?.message || '';
+            console.log(`[wa] Conexion cerrada. codigo=${status || '?'} ${reason}`.trim());
+            if (status === DisconnectReason.loggedOut) {
                 try { await authCollection.deleteMany({}); } catch (_err) {}
-                console.log('[wa] Sesion vieja borrada. Reinicio en 8s.');
-                setTimeout(() => startBot(config), 8000);
+                console.log('[wa] La sesion ya no sirve. La borre. En unos segundos va a salir un codigo nuevo.');
+                setTimeout(() => { if (alive()) startBot(config); }, 8000);
+                return;
+            }
+            if (status === DisconnectReason.connectionReplaced) {
+                console.log('[wa] Hay otra maquina usando la misma sesion. Deja una sola prendida.');
                 return;
             }
             store.pairingAsked = false;
-            setTimeout(() => startBot(config), 15000);
+            const wait = status === DisconnectReason.restartRequired ? 2000 : 8000;
+            setTimeout(() => { if (alive()) startBot(config); }, wait);
             return;
         }
         if (connection === 'open') {
@@ -127,7 +143,7 @@ async function startBot(config) {
             console.log('[wa] Sin sesion. Pido el codigo en 4s.');
             store.pairingTimer = setTimeout(async () => {
                 store.pairingTimer = null;
-                if (sock.authState.creds.registered) {
+                if (!alive() || sock.authState.creds.registered) {
                     store.pairingAsked = false;
                     return;
                 }
@@ -137,6 +153,7 @@ async function startBot(config) {
     });
 
     sock.ev.on('messages.upsert', (payload) => {
+        if (!alive()) return;
         onMessages(sock, store, payload).catch((err) => {
             console.error('[wa] Error en un mensaje:', err);
         });
