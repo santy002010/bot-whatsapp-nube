@@ -83,7 +83,7 @@ async function lyrics(ctx, args) {
 async function reddit(ctx, args) {
     if (!args) return ctx.reply(copy.redditUsage);
     try {
-        const post = await searchReddit(args);
+        const post = await searchReddit(args, ctx.config);
         if (!post) return ctx.reply(copy.redditNone);
         const extra = `\n\nr/${post.subreddit || '?'}\nhttps://reddit.com${post.permalink || ''}`;
         const title = post.title || args;

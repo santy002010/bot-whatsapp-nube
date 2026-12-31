@@ -30,7 +30,10 @@ function createReply(sock, store, msg) {
         from,
         config: sock.config,
         reply: (text) => send({ text }),
-        replyImage: (url, caption) => send({ image: { url }, caption })
+        replyImage: (image, caption) => send({
+            image: Buffer.isBuffer(image) ? image : { url: image },
+            caption
+        })
     };
 }
 
