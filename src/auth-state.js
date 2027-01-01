@@ -3,12 +3,15 @@ const { initAuthCreds, BufferJSON, proto } = require('@whiskeysockets/baileys');
 async function useMongoAuthState(collection) {
     const writeData = async (data, id) => {
         const payload = JSON.parse(JSON.stringify(data, BufferJSON.replacer));
-        await collection.updateOne({ _id: id }, { $set: payload }, { upsert: true });
+        delete payload._id;
+        await collection.replaceOne({ _id: id }, { _id: id, ...payload }, { upsert: true });
     };
     const readData = async (id) => {
         try {
             const data = await collection.findOne({ _id: id });
-            return data ? JSON.parse(JSON.stringify(data), BufferJSON.reviver) : null;
+            if (!data) return null;
+            delete data._id;
+            return JSON.parse(JSON.stringify(data), BufferJSON.reviver);
         } catch (_err) {
             return null;
         }

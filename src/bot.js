@@ -82,7 +82,16 @@ async function startBot(config) {
     try { store.admins = await loadNumbers(store.adminCol); } catch (_err) { store.admins = []; }
 
     const { state, saveCreds } = await useMongoAuthState(authCollection);
-    const logger = pino({ level: 'silent' });
+    const logger = pino({ level: 'warn' });
+    let relinking = false;
+    store.requestRelink = async (reason) => {
+        if (!alive() || relinking) return;
+        relinking = true;
+        console.log(`[wa] La sesion no puede leer tus mensajes (${reason}). La borro y pido un codigo nuevo.`);
+        try { await authCollection.deleteMany({}); } catch (_err) {}
+        try { store.sock?.end(undefined); } catch (_err) {}
+        setTimeout(() => { if (alive()) startBot(config); }, 3000);
+    };
     const sock = attachSend(makeWASocket({
         logger,
         auth: {

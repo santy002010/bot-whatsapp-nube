@@ -53,7 +53,16 @@ async function handleMessage(sock, store, msg, type) {
     const age = timestamp ? (Date.now() / 1000) - timestamp : 0;
     if (timestamp && age > MAX_AGE_SECONDS) return;
 
-    if (!msg.message) return;
+    if (!msg.message) {
+        const reason = (msg.messageStubParameters || []).join(' | ') || 'sin motivo';
+        if (age >= 0 && age < 30) {
+            console.log(`[wa] Mensaje sin texto. propio=${Boolean(msg.key?.fromMe)} motivo=${reason}`);
+            if (/no session|bad mac|invalid|key used already/i.test(reason)) {
+                await store.requestRelink?.(reason);
+            }
+        }
+        return;
+    }
 
     const id = msg.key?.id;
     if (id && store.seen.has(id)) return;
@@ -88,7 +97,10 @@ async function handleMessage(sock, store, msg, type) {
         }
     }
 
-    if (!text.startsWith('/')) return;
+    if (!text.startsWith('/')) {
+        if (age >= 0 && age < 30) console.log('[wa] Llego un mensaje, pero no empieza con /.');
+        return;
+    }
 
     const isMe = Boolean(msg.key.fromMe);
     const isGroup = isGroupJid(from);
