@@ -97,7 +97,8 @@ async function startBot(config) {
         generateHighQualityLinkPreview: false,
         maxMsgRetryCount: 2,
         connectTimeoutMs: 60000,
-        keepAliveIntervalMs: 25000
+        keepAliveIntervalMs: 25000,
+        getMessage: async (key) => store.messages.get(key?.id)
     }));
     sock.config = config;
     store.sock = sock;
@@ -133,7 +134,10 @@ async function startBot(config) {
             return;
         }
         if (connection === 'open') {
-            console.log('[wa] Conectado a WhatsApp.');
+            const linked = Boolean(sock.authState.creds.registered);
+            console.log(linked
+                ? '[wa] Conectado a WhatsApp.'
+                : '[wa] Falta vincular. Espero para pedir el codigo.');
             store.pairingAsked = false;
             if (store.pairingTimer) {
                 clearTimeout(store.pairingTimer);
@@ -159,6 +163,22 @@ async function startBot(config) {
     sock.ev.on('messages.upsert', (payload) => {
         if (!alive()) return;
         onMessages(sock, store, payload).catch((err) => {
+            console.error('[wa] Error en un mensaje:', err);
+        });
+    });
+    sock.ev.on('messages.update', (updates) => {
+        if (!alive()) return;
+        const messages = [];
+        for (const update of updates || []) {
+            if (!update?.update?.message || !update.key) continue;
+            messages.push({
+                key: update.key,
+                message: update.update.message,
+                messageTimestamp: Math.floor(Date.now() / 1000)
+            });
+        }
+        if (!messages.length) return;
+        onMessages(sock, store, { type: 'notify', messages }).catch((err) => {
             console.error('[wa] Error en un mensaje:', err);
         });
     });

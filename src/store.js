@@ -5,6 +5,7 @@ function createStore() {
         admins: [],
         banned: [],
         seen: new Set(),
+        messages: new Map(),
         lyricsPending: new Map(),
         geminiMemory: new Map(),
         adminCol: null,

@@ -1,5 +1,5 @@
 const { normalizeNumber, sameNumber } = require('./phone');
-const { messageText, stripMarker, isOwnReply, rememberSeen } = require('./text');
+const { messageText, unwrapMessage, stripMarker, isOwnReply, rememberSeen } = require('./text');
 const { isAdminNumber, isBanned } = require('./commands/admin');
 const { showLyrics } = require('./commands/public');
 const { commandTables } = require('./commands');
@@ -18,9 +18,13 @@ function createReply(sock, store, msg) {
         try {
             return await sock.sendTracked(from, content, { quoted: msg });
         } catch (err) {
-            if (!alt || alt === from) throw err;
-            console.log('[wa] Reintento el envio por el otro id del chat.');
-            return sock.sendTracked(alt, content, { quoted: msg });
+            try {
+                return await sock.sendTracked(from, content);
+            } catch (retryErr) {
+                if (!alt || alt === from) throw retryErr;
+                console.log('[wa] Reintento el envio por el otro id del chat.');
+                return sock.sendTracked(alt, content);
+            }
         }
     };
     return {
@@ -48,23 +52,32 @@ async function handleMessage(sock, store, msg, type) {
     const timestamp = Number(msg.messageTimestamp || 0);
     const age = timestamp ? (Date.now() / 1000) - timestamp : 0;
     if (timestamp && age > MAX_AGE_SECONDS) return;
-    if (rememberSeen(store.seen, msg.key?.id)) return;
 
-    if (!msg.message) {
-        if (age >= 0 && age < 20) {
-            console.log('[wa] Llego un aviso sin texto. Si ningun comando responde, cerra la sesion y vincula de nuevo.');
-        }
-        return;
-    }
+    if (!msg.message) return;
+
+    const id = msg.key?.id;
+    if (id && store.seen.has(id)) return;
 
     const rawText = messageText(msg.message);
-    if (isOwnReply(rawText)) return;
+    if (id && rawText) {
+        store.messages.set(id, msg.message);
+        if (store.messages.size > 200) {
+            const first = store.messages.keys().next().value;
+            store.messages.delete(first);
+        }
+    }
+    if (isOwnReply(rawText)) {
+        if (id) rememberSeen(store.seen, id);
+        return;
+    }
     const text = stripMarker(rawText).trim();
+    if (id) rememberSeen(store.seen, id);
     const from = msg.key.remoteJid;
 
+    const content = unwrapMessage(msg.message);
     const pending = store.lyricsPending.get(from);
     if (pending) {
-        const quotedId = msg.message?.extendedTextMessage?.contextInfo?.stanzaId;
+        const quotedId = content?.extendedTextMessage?.contextInfo?.stanzaId;
         if (quotedId && quotedId === pending.msgId) {
             const pick = parseInt(text, 10);
             if (pick >= 1 && pick <= pending.results.length) {

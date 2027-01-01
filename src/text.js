@@ -1,10 +1,28 @@
 const MARKER = '\u200b';
 
+function unwrapMessage(message) {
+    let current = message;
+    for (let i = 0; i < 6 && current; i += 1) {
+        const inner = current.deviceSentMessage?.message
+            || current.ephemeralMessage?.message
+            || current.viewOnceMessage?.message
+            || current.viewOnceMessageV2?.message
+            || current.viewOnceMessageV2Extension?.message
+            || current.editedMessage?.message
+            || current.documentWithCaptionMessage?.message
+            || current.protocolMessage?.editedMessage;
+        if (!inner || inner === current) break;
+        current = inner;
+    }
+    return current;
+}
+
 function messageText(message) {
-    if (!message) return '';
-    return message.conversation
-        || message.extendedTextMessage?.text
-        || message.imageMessage?.caption
+    const current = unwrapMessage(message);
+    if (!current) return '';
+    return current.conversation
+        || current.extendedTextMessage?.text
+        || current.imageMessage?.caption
         || '';
 }
 
@@ -52,6 +70,7 @@ function rememberSeen(seen, id) {
 module.exports = {
     MARKER,
     messageText,
+    unwrapMessage,
     stripMarker,
     isOwnReply,
     markOutgoing,
