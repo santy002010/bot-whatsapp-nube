@@ -1,16 +1,20 @@
 const UA = 'whatsapp-bot/3.0';
 
 function blockedSubreddit(name) {
-    return /nsfw|porn|gonewild|sex/i.test(String(name || ''));
+    return /nsfw|porn|gonewild|onlyfans|hentai|rule34|nude|erotic|r4r|emparej|tinder|hookup|sex/i.test(String(name || ''));
+}
+
+function blockedText(text) {
+    return /porn|porno|nsfw|xxx|hentai|onlyfans|nude|desnudos?/i.test(String(text || ''));
 }
 
 function asPost(raw) {
     if (!raw || raw.over_18 || raw.over18) return null;
     const subreddit = String(raw.subreddit || '').replace(/^r\//, '');
     if (blockedSubreddit(subreddit)) return null;
-    const permalink = raw.permalink || '';
     const title = raw.title || '';
-    if (!title) return null;
+    if (!title || blockedText(title) || blockedText(raw.selftext)) return null;
+    const permalink = raw.permalink || '';
     return {
         title,
         subreddit: subreddit || '?',
@@ -20,68 +24,30 @@ function asPost(raw) {
     };
 }
 
-async function readJson(url) {
+async function fromPullpush(query, field) {
+    const url = new URL('https://api.pullpush.io/reddit/search/submission/');
+    url.searchParams.set(field, query);
+    url.searchParams.set('size', '15');
+    url.searchParams.set('over_18', 'false');
+    url.searchParams.set('sort', 'desc');
+    url.searchParams.set('sort_type', 'score');
     const res = await fetch(url, {
         headers: { 'User-Agent': UA, Accept: 'application/json' },
-        signal: AbortSignal.timeout(8000)
+        signal: AbortSignal.timeout(14000)
     });
     if (!res.ok) throw new Error(String(res.status));
-    return res.json();
-}
-
-async function fromArctic(query) {
-    const url = `https://arctic-shift.photon-reddit.com/api/posts/search?query=${encodeURIComponent(query)}&limit=15&over_18=false&sort=desc`;
-    const json = await readJson(url);
+    const json = await res.json();
     return (json?.data || []).map(asPost).filter(Boolean);
 }
 
-async function fromPullpush(query) {
-    const url = `https://api.pullpush.io/reddit/search/submission/?q=${encodeURIComponent(query)}&size=15&over_18=false`;
-    const json = await readJson(url);
-    return (json?.data || []).map(asPost).filter(Boolean);
-}
-
-function fromGoogleItem(item) {
-    const link = item.link || '';
-    if (!/reddit\.com\/r\/[^/]+\/comments\//i.test(link)) return null;
-    const subreddit = (link.match(/reddit\.com\/r\/([^/]+)/i) || [])[1] || '?';
-    const path = (link.match(/reddit\.com(\/r\/[^?#]+)/i) || [])[1] || '';
-    return asPost({
-        title: item.title || '',
-        subreddit,
-        permalink: path,
-        url: link,
-        selftext: item.snippet || '',
-        over_18: false
-    });
-}
-
-async function fromGoogle(config, query) {
-    if (!config?.googleSearchKey || !config?.googleCx) return [];
-    const url = new URL('https://www.googleapis.com/customsearch/v1');
-    url.searchParams.set('key', config.googleSearchKey);
-    url.searchParams.set('cx', config.googleCx);
-    url.searchParams.set('q', `site:reddit.com/r ${query}`);
-    url.searchParams.set('num', '8');
-    url.searchParams.set('safe', 'active');
-    const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) return [];
-    return (json.items || []).map(fromGoogleItem).filter(Boolean);
-}
-
-async function searchReddit(query, config) {
-    const sources = [fromArctic, fromPullpush];
-    for (const source of sources) {
+async function searchReddit(query) {
+    if (blockedText(query)) return null;
+    for (const field of ['title', 'q']) {
         try {
-            const posts = await source(query);
+            const posts = await fromPullpush(query, field);
             if (posts.length) return posts[Math.floor(Math.random() * Math.min(posts.length, 8))];
         } catch (_err) {}
     }
-    try {
-        const posts = await fromGoogle(config, query);
-        if (posts.length) return posts[Math.floor(Math.random() * Math.min(posts.length, 8))];
-    } catch (_err) {}
     return null;
 }
 

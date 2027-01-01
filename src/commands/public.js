@@ -83,7 +83,7 @@ async function lyrics(ctx, args) {
 async function reddit(ctx, args) {
     if (!args) return ctx.reply(copy.redditUsage);
     try {
-        const post = await searchReddit(args, ctx.config);
+        const post = await searchReddit(args);
         if (!post) return ctx.reply(copy.redditNone);
         const extra = `\n\nr/${post.subreddit || '?'}\nhttps://reddit.com${post.permalink || ''}`;
         const title = post.title || args;
@@ -100,13 +100,10 @@ async function reddit(ctx, args) {
 
 async function pin(ctx, args) {
     if (!args) return ctx.reply(copy.pinUsage);
-    if (!ctx.config.googleSearchKey || !ctx.config.googleCx) {
-        return ctx.reply(copy.pinMissingKeys);
-    }
     try {
-        const link = await searchImage(ctx.config, args);
-        if (!link) return ctx.reply(copy.pinNone);
-        await ctx.replyImage(link, `*${args}*`);
+        const image = await searchImage(ctx.config, args);
+        if (!image) return ctx.reply(copy.pinNone);
+        await ctx.replyImage(image, `*${args}*`);
     } catch (err) {
         await ctx.reply(copy.pinFailed(clip(err.message)));
     }

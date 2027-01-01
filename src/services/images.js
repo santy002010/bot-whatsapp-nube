@@ -1,26 +1,7 @@
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
 
-function urlsFromItem(item) {
-    const found = [];
-    const push = (value) => {
-        if (typeof value === 'string' && value.startsWith('https://')) found.push(value);
-    };
-    push(item?.link);
-    push(item?.image?.thumbnailLink);
-    const pages = item?.pagemap || {};
-    for (const group of [pages.cse_image, pages.cse_thumbnail, pages.imageobject]) {
-        for (const entry of group || []) push(entry.src || entry.content || entry);
-    }
-    const direct = [];
-    const rest = [];
-    for (const url of found) {
-        if (/\.(jpe?g|png|gif|webp)(\?|#|$)/i.test(url) || url.includes('pinimg.com') || url.includes('gstatic.com')) {
-            direct.push(url);
-        } else {
-            rest.push(url);
-        }
-    }
-    return [...new Set([...direct, ...rest])];
+function blocked(text) {
+    return /porn|porno|nsfw|xxx|hentai|onlyfans|nude|desnudos?/i.test(String(text || ''));
 }
 
 async function downloadImage(url) {
@@ -36,53 +17,39 @@ async function downloadImage(url) {
     return data;
 }
 
-async function googleItems(config, query, images) {
-    const url = new URL('https://www.googleapis.com/customsearch/v1');
-    url.searchParams.set('key', config.googleSearchKey);
-    url.searchParams.set('cx', config.googleCx);
+async function searchImage(_config, query) {
+    if (blocked(query)) return null;
+    const url = new URL('https://api.openverse.org/v1/images/');
     url.searchParams.set('q', query);
-    url.searchParams.set('num', '8');
-    url.searchParams.set('safe', 'active');
-    if (images) url.searchParams.set('searchType', 'image');
-    const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-        const error = new Error(json?.error?.message || `el buscador respondio ${res.status}`);
-        error.status = res.status;
-        throw error;
+    url.searchParams.set('page_size', '10');
+    url.searchParams.set('mature', 'false');
+    const res = await fetch(url, {
+        headers: { 'User-Agent': UA, Accept: 'application/json' },
+        signal: AbortSignal.timeout(12000)
+    });
+    if (!res.ok) throw new Error(`el buscador respondio ${res.status}`);
+    const json = await res.json();
+    const items = (json.results || []).filter((item) => item && !item.mature && !blocked(item.title));
+    for (let i = items.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const swap = items[i];
+        items[i] = items[j];
+        items[j] = swap;
     }
-    return json.items || [];
-}
-
-async function searchImage(config, query) {
-    let lastError;
-    const batches = [];
-    try {
-        batches.push(await googleItems(config, query, true));
-    } catch (err) {
-        lastError = err;
-    }
-    try {
-        batches.push(await googleItems(config, query, false));
-    } catch (err) {
-        lastError = err;
-    }
-
-    for (const items of batches) {
-        for (const item of items) {
-            for (const link of urlsFromItem(item)) {
-                try {
-                    const image = await downloadImage(link);
-                    if (image) return image;
-                } catch (_err) {}
-            }
+    for (const item of items.slice(0, 6)) {
+        const links = [
+            item.id ? `https://api.openverse.org/v1/images/${item.id}/thumb/` : '',
+            item.thumbnail,
+            item.url
+        ].filter(Boolean);
+        for (const link of links) {
+            try {
+                const image = await downloadImage(link);
+                if (image) return image;
+            } catch (_err) {}
         }
-    }
-    if (!batches.some((items) => items.length)) {
-        if (lastError) throw lastError;
-        return null;
     }
     return null;
 }
 
-module.exports = { searchImage, urlsFromItem };
+module.exports = { searchImage };

@@ -2,7 +2,7 @@ const helpText = [
     '*Comandos*',
     '',
     '/ayuda',
-    'Esta lista.',
+    'Esta lista. También responde a /help.',
     '',
     '/gemini [pregunta]',
     'Le pregunta a Gemini. Si respondés un mensaje, usa ese texto.',
