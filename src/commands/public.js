@@ -13,12 +13,27 @@ async function help(ctx) {
     await ctx.reply(copy.helpText);
 }
 
+function speakerNote(ctx, first) {
+    const name = String(ctx.senderName || '').trim() || 'sin nombre';
+    const number = ctx.senderNumber || 'número desconocido';
+    if (ctx.isOwner) {
+        return first
+            ? `Quien escribe es el dueño del bot: ${name}, número ${number}.`
+            : `Quien escribe: ${name} (${number}), el dueño del bot.`;
+    }
+    if (first) {
+        const owner = ctx.config?.hostNumber || 'el número principal';
+        return `El dueño del bot es el número ${owner}. Quien escribe ahora: ${name}, número ${number}.`;
+    }
+    return `Quien escribe: ${name} (${number}).`;
+}
+
 async function gemini(ctx, args, usePro = false) {
     const quoted = messageText(ctx.msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage);
     if (!args && !quoted) return ctx.reply(copy.geminiMissing(usePro));
 
     const history = ctx.store.geminiMemory.get(ctx.from) || [];
-    const blocks = [];
+    const blocks = [speakerNote(ctx, history.length === 0)];
     if (quoted) blocks.push(`Mensaje al que responden:\n${quoted}`);
     if (history.length) {
         const lines = history.slice(-4).map((item) => (

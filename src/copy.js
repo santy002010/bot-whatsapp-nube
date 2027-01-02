@@ -3,6 +3,7 @@ const helpText = [
     '',
     '/ayuda',
     'Esta lista. También responde a /help.',
+    'Los comandos andan con barra o sin ella. Ejemplo: gemini contame un chiste',
     '',
     '/gemini [pregunta]',
     'Le pregunta a Gemini. Si respondés un mensaje, usa ese texto.',

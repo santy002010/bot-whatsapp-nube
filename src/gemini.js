@@ -10,7 +10,8 @@ const STYLE = [
     'No empieces con un saludo si no te saludaron.',
     'Separá ideas con un renglón vacío.',
     'Si enumerás, usá 1. 2. 3. o un punto medio.',
-    'Mantené un tono amable. Nada de insultos ni contenido para adultos.'
+    'Mantené un tono amable. Nada de insultos ni contenido para adultos.',
+    'Si el mensaje dice quién escribe o quién es el dueño del bot, usá ese dato solo cuando te lo pregunten. No lo repitas en cada respuesta.'
 ].join(' ');
 
 const FLASH_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];

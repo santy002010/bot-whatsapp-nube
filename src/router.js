@@ -97,9 +97,13 @@ async function handleMessage(sock, store, msg, type) {
         }
     }
 
-    if (!text.startsWith('/')) {
-        if (age >= 0 && age < 30) console.log('[wa] Llego un mensaje, pero no empieza con /.');
-        return;
+    const tables = commandTables();
+    let commandText = text;
+    if (!commandText.startsWith('/')) {
+        const [first, ...rest] = commandText.split(/\s+/);
+        const key = `/${String(first || '').toLowerCase()}`;
+        if (tables.public[key] || tables.admin[key]) commandText = [key, ...rest].join(' ');
+        else return;
     }
 
     const isMe = Boolean(msg.key.fromMe);
@@ -120,13 +124,16 @@ async function handleMessage(sock, store, msg, type) {
     if (!store.botEnabled && !host) return;
     if (store.soloAdmins && !admin) return;
 
-    const parts = text.split(/\s+/);
+    const parts = commandText.split(/\s+/);
     const command = parts[0].toLowerCase();
     const args = parts.slice(1).join(' ');
     console.log(`[wa] ${command} tipo=${type || '?'} propio=${isMe}`);
     const ctx = createReply(sock, store, msg);
-    const tables = commandTables();
-
+    ctx.senderName = msg.pushName || '';
+    ctx.isOwner = Boolean(host);
+    ctx.senderNumber = host
+        ? normalizeNumber(sock.config.hostNumber)
+        : normalizeNumber(msg.key.participantAlt || msg.key.participant || sender);
     if (admin && tables.admin[command]) {
         await tables.admin[command](ctx, args);
         return;

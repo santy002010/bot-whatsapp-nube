@@ -20,35 +20,27 @@ function asPost(raw) {
         subreddit: subreddit || '?',
         permalink: permalink.startsWith('http') ? new URL(permalink).pathname : permalink,
         url: raw.url || '',
-        selftext: raw.selftext || raw.body || ''
+        selftext: raw.selftext || ''
     };
 }
 
-async function fromPullpush(query, field) {
+async function searchReddit(query) {
+    if (blockedText(query)) return null;
     const url = new URL('https://api.pullpush.io/reddit/search/submission/');
-    url.searchParams.set(field, query);
-    url.searchParams.set('size', '15');
+    url.searchParams.set('title', query);
+    url.searchParams.set('size', '12');
     url.searchParams.set('over_18', 'false');
     url.searchParams.set('sort', 'desc');
     url.searchParams.set('sort_type', 'score');
     const res = await fetch(url, {
         headers: { 'User-Agent': UA, Accept: 'application/json' },
-        signal: AbortSignal.timeout(14000)
+        signal: AbortSignal.timeout(12000)
     });
-    if (!res.ok) throw new Error(String(res.status));
+    if (!res.ok) throw new Error(`Reddit respondio ${res.status}`);
     const json = await res.json();
-    return (json?.data || []).map(asPost).filter(Boolean);
-}
-
-async function searchReddit(query) {
-    if (blockedText(query)) return null;
-    for (const field of ['title', 'q']) {
-        try {
-            const posts = await fromPullpush(query, field);
-            if (posts.length) return posts[Math.floor(Math.random() * Math.min(posts.length, 8))];
-        } catch (_err) {}
-    }
-    return null;
+    const posts = (json?.data || []).map(asPost).filter(Boolean);
+    if (!posts.length) return null;
+    return posts[Math.floor(Math.random() * Math.min(posts.length, 8))];
 }
 
 function isImageUrl(url) {
