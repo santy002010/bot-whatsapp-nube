@@ -105,6 +105,23 @@ async function banned(ctx) {
     await ctx.reply(copy.bannedList(ctx.store.banned));
 }
 
+async function restart(ctx) {
+    if (!ctx.isOwner) return ctx.reply(copy.ownerOnly);
+    await ctx.reply(copy.restarting);
+    setTimeout(() => process.exit(0), 2000);
+}
+
+async function forget(ctx, args) {
+    if (!ctx.isOwner) return ctx.reply(copy.ownerOnly);
+    if (String(args || '').trim().toLowerCase() === 'todo') {
+        ctx.store.geminiMemory.clear();
+        await ctx.reply(copy.forgotAll);
+        return;
+    }
+    ctx.store.geminiMemory.delete(ctx.from);
+    await ctx.reply(copy.forgotChat);
+}
+
 function adminCommands() {
     return {
         '/status': status,
@@ -115,7 +132,9 @@ function adminCommands() {
         '/adminslist': adminList,
         '/ban': ban,
         '/unban': unban,
-        '/baneados': banned
+        '/baneados': banned,
+        '/reiniciar': restart,
+        '/olvidar': forget
     };
 }
 

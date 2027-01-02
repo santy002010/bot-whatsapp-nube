@@ -43,7 +43,12 @@ const helpText = [
     '/adminslist — lista de admins',
     '/ban [número] — esa persona deja de poder usar el bot',
     '/unban [número] — le devuelve el acceso',
-    '/baneados — lista de baneados'
+    '/baneados — lista de baneados',
+    '',
+    '*Solo tu número*',
+    '',
+    '/reiniciar — lo apaga y el servidor lo vuelve a prender. No hay que vincular de nuevo',
+    '/olvidar — Gemini olvida esta charla. /olvidar todo borra todas'
 ].join('\n');
 
 function statusText(enabled, soloAdmins) {
@@ -182,6 +187,11 @@ function bannedList(numbers) {
     return `*Baneados*\n${numbers.map((n) => `• ${n}`).join('\n')}`;
 }
 
+const ownerOnly = 'Este comando es solo para tu número.';
+const restarting = 'Reinicio el bot. En unos segundos vuelve solo. No hace falta vincular de nuevo.';
+const forgotChat = 'Listo. Gemini olvidó esta charla.';
+const forgotAll = 'Listo. Gemini olvidó todas las charlas.';
+
 module.exports = {
     helpText,
     statusText,
@@ -225,5 +235,9 @@ module.exports = {
     unbanMissing,
     unbanDone,
     bannedEmpty,
-    bannedList
+    bannedList,
+    ownerOnly,
+    restarting,
+    forgotChat,
+    forgotAll
 };
