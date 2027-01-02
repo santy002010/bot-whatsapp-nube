@@ -17,12 +17,11 @@ function createReply(sock, store, msg) {
     const send = async (content) => {
         try {
             return await sock.sendTracked(from, content, { quoted: msg });
-        } catch (err) {
+        } catch (_err) {
             try {
                 return await sock.sendTracked(from, content);
             } catch (retryErr) {
                 if (!alt || alt === from) throw retryErr;
-                console.log('[wa] Reintento el envio por el otro id del chat.');
                 return sock.sendTracked(alt, content);
             }
         }
@@ -41,10 +40,22 @@ function createReply(sock, store, msg) {
     };
 }
 
+const lanes = new Map();
+
+function enqueue(key, job) {
+    const prev = lanes.get(key) || Promise.resolve();
+    const run = prev.then(() => job(), () => job());
+    lanes.set(key, run.then(() => {}, () => {}));
+    return run;
+}
+
 async function onMessages(sock, store, payload) {
+    const tasks = [];
     for (const msg of payload.messages || []) {
-        await handleMessage(sock, store, msg, payload.type);
+        const key = msg?.key?.remoteJid || 'sin-chat';
+        tasks.push(enqueue(key, () => handleMessage(sock, store, msg, payload.type)));
     }
+    await Promise.all(tasks);
 }
 
 async function handleMessage(sock, store, msg, type) {
@@ -54,12 +65,9 @@ async function handleMessage(sock, store, msg, type) {
     if (timestamp && age > MAX_AGE_SECONDS) return;
 
     if (!msg.message) {
-        const reason = (msg.messageStubParameters || []).join(' | ') || 'sin motivo';
-        if (age >= 0 && age < 30) {
-            console.log(`[wa] Mensaje sin texto. propio=${Boolean(msg.key?.fromMe)} motivo=${reason}`);
-            if (/no session|bad mac|invalid|key used already/i.test(reason)) {
-                await store.requestRelink?.(reason);
-            }
+        const reason = (msg.messageStubParameters || []).join(' | ') || '';
+        if (age >= 0 && age < 30 && /no session|bad mac|invalid|key used already/i.test(reason)) {
+            await store.requestRelink?.(reason);
         }
         return;
     }
@@ -109,10 +117,7 @@ async function handleMessage(sock, store, msg, type) {
     const isMe = Boolean(msg.key.fromMe);
     const isGroup = isGroupJid(from);
     const ownPrivateChat = !isGroup && (isMe || sameNumber(from, sock.config.hostNumber));
-    if (!ownPrivateChat && !isGroup) {
-        console.log(`[wa] Ignoro ${text.split(/\s+/)[0]}: no es el chat del numero ni un grupo.`);
-        return;
-    }
+    if (!ownPrivateChat && !isGroup) return;
 
     const sender = ownPrivateChat
         ? `${normalizeNumber(sock.config.hostNumber)}@s.whatsapp.net`
@@ -127,7 +132,6 @@ async function handleMessage(sock, store, msg, type) {
     const parts = commandText.split(/\s+/);
     const command = parts[0].toLowerCase();
     const args = parts.slice(1).join(' ');
-    console.log(`[wa] ${command} tipo=${type || '?'} propio=${isMe}`);
     const ctx = createReply(sock, store, msg);
     ctx.senderName = msg.pushName || '';
     ctx.isOwner = Boolean(host);

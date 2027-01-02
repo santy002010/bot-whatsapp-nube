@@ -7,6 +7,7 @@ const helpText = [
     '',
     '/gemini [pregunta]',
     'Le pregunta a Gemini. Si respondés un mensaje, usa ese texto.',
+    'Para una foto: mandala con el texto gemini, o respondé la foto con gemini.',
     'Ejemplo: /gemini explicame las fracciones en simple',
     '',
     '/geminiP [pregunta]',

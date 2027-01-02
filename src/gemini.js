@@ -11,7 +11,8 @@ const STYLE = [
     'Separá ideas con un renglón vacío.',
     'Si enumerás, usá 1. 2. 3. o un punto medio.',
     'Mantené un tono amable. Nada de insultos ni contenido para adultos.',
-    'Si el mensaje dice quién escribe o quién es el dueño del bot, usá ese dato solo cuando te lo pregunten. No lo repitas en cada respuesta.'
+    'Si el mensaje dice quién escribe o quién es el dueño del bot, usá ese dato solo cuando te lo pregunten. No lo repitas en cada respuesta.',
+    'Respondé solo a la pregunta actual. Lo anterior es contexto y no lo vuelvas a contestar.'
 ].join(' ');
 
 const FLASH_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
@@ -30,17 +31,27 @@ function failureKind(err) {
     return 'skip';
 }
 
-async function callModel(key, model, prompt) {
+async function callModel(key, model, prompt, images) {
+    const parts = [{ text: prompt }];
+    for (const image of images || []) {
+        if (!image?.data) continue;
+        parts.push({
+            inlineData: {
+                mimeType: image.mimeType || 'image/jpeg',
+                data: Buffer.from(image.data).toString('base64')
+            }
+        });
+    }
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
     const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             systemInstruction: { parts: [{ text: STYLE }] },
-            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            contents: [{ role: 'user', parts }],
             generationConfig: { maxOutputTokens: 700, temperature: 0.6 }
         }),
-        signal: AbortSignal.timeout(18000)
+        signal: AbortSignal.timeout(images?.length ? 28000 : 18000)
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -48,11 +59,11 @@ async function callModel(key, model, prompt) {
         error.status = res.status;
         throw error;
     }
-    const parts = json?.candidates?.[0]?.content?.parts || [];
-    return cleanForWhatsApp(parts.map((part) => part.text || '').join(''));
+    const replyParts = json?.candidates?.[0]?.content?.parts || [];
+    return cleanForWhatsApp(replyParts.map((part) => part.text || '').join(''));
 }
 
-async function askGemini(config, prompt, usePro = false) {
+async function askGemini(config, prompt, usePro = false, images) {
     if (!config.geminiKey || config.geminiKey === 'TU_API_KEY_AQUI') {
         throw new Error('Falta GEMINI_KEY');
     }
@@ -62,7 +73,7 @@ async function askGemini(config, prompt, usePro = false) {
 
     for (const model of models) {
         try {
-            const text = await callModel(config.geminiKey, model, prompt);
+            const text = await callModel(config.geminiKey, model, prompt, images);
             if (text) return text;
         } catch (err) {
             lastError = err;
@@ -71,7 +82,7 @@ async function askGemini(config, prompt, usePro = false) {
             if (kind === 'retry') {
                 await wait(600);
                 try {
-                    const text = await callModel(config.geminiKey, model, prompt);
+                    const text = await callModel(config.geminiKey, model, prompt, images);
                     if (text) return text;
                 } catch (retryErr) {
                     lastError = retryErr;
